@@ -1,0 +1,351 @@
+<!doctype html>
+<html lang="uz">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Jangchi Sariq — Afsonalar Arenasi (Mini Demo)</title>
+  <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
+  <style>
+    html,body{height:100%;margin:0;background:#0b0f1a;color:#fff;font-family:Inter,Segoe UI,Arial}
+    #game-container{width:100%;height:100vh;display:flex;align-items:stretch}
+    .sidebar{width:320px;background:#071128;padding:16px;box-sizing:border-box;border-left:3px solid rgba(255,255,255,0.03)}
+    .main{flex:1;display:flex;align-items:center;justify-content:center}
+    h1{font-size:20px;margin:0 0 8px}
+    .panel{background:linear-gradient(180deg,rgba(255,255,255,0.02),transparent);padding:12px;border-radius:10px;margin-bottom:12px}
+    button{padding:8px 12px;border-radius:8px;border:0;background:#1f6feb;color:white;cursor:pointer}
+    .small{font-size:13px;color:#cbd5e1}
+    .stat{display:flex;justify-content:space-between;margin-bottom:6px}
+    .bar{height:12px;background:rgba(255,255,255,0.06);border-radius:8px;overflow:hidden}
+    .bar > i{display:block;height:100%;background:linear-gradient(90deg,#ffd166,#f97316)}
+    .muted{color:#9aa7bd}
+    .controls{display:flex;gap:8px;flex-wrap:wrap}
+    .controls button{background:#2b3340}
+    .footer{font-size:12px;color:#9aa7bd;margin-top:8px}
+    .shop-btn{width:100%;margin-top:8px}
+  </style>
+</head>
+<body>
+  <div id="game-container">
+    <div class="main">
+      <div id="phaser-game" style="width:100%;max-width:1100px;height:640px;background:#081022;border-radius:12px;overflow:hidden;box-shadow:0 6px 30px rgba(0,0,0,0.6)"></div>
+    </div>
+
+    <aside class="sidebar">
+      <h1>🏰 Jangchi Sariq — Demo</h1>
+      <div class="panel">
+        <div class="stat"><div>HP</div><div id="hp-text">100 / 100</div></div>
+        <div class="bar" style="margin-bottom:8px"><i id="hp-bar" style="width:100%"></i></div>
+        <div class="stat"><div>Energiya</div><div id="energy-text">100</div></div>
+        <div class="bar" style="margin-bottom:8px"><i id="energy-bar" style="width:100%"></i></div>
+        <div class="stat"><div>XP (Special)</div><div id="xp-text">0 / 100</div></div>
+        <div class="bar"><i id="xp-bar" style="width:0%"></i></div>
+      </div>
+
+      <div class="panel">
+        <div class="small muted">Boshqaruv</div>
+        <div class="controls" style="margin-top:8px">
+          <button id="btn-left">Chap</button>
+          <button id="btn-right">O'ng</button>
+          <button id="btn-attack">Hujum (Z)</button>
+          <button id="btn-special">Maxsus (X)</button>
+          <button id="btn-block">Block (Shift)</button>
+        </div>
+        <div class="footer">Combo: 3x ketma-ket hujum → qo'shimcha zarar. Blok — hujum vaqtida bosilsa, zarba qaytadi.</div>
+      </div>
+
+      <div class="panel">
+        <div class="small muted">Skins & Qahramonlar</div>
+        <select id="skin-select" style="width:100%;margin-top:8px;padding:8px;border-radius:8px;background:#071128;color:#fff;border:1px solid rgba(255,255,255,0.03)">
+          <option value="warrior">Oddiy Sariq (Boshlang'ich)</option>
+          <option value="samurai">Samuray Sariq — tezkor hujum</option>
+          <option value="tank">Zirhli Sariq — ko'proq HP</option>
+          <option value="mage">Sehrgar Sariq — uzoqdan hujum</option>
+        </select>
+        <button id="apply-skin" style="margin-top:8px;width:100%">Qo'llash</button>
+      </div>
+
+      <div class="panel">
+        <div class="small muted">Do'kon (demo)</div>
+        <button class="shop-btn" id="buy-energy">Energiya paket (2000 so'm) — taqlid</button>
+        <button class="shop-btn" id="buy-life">Qo'shimcha jon (2000 so'm)</button>
+        <button class="shop-btn" id="buy-weekly">Haftalik Turnir Chiptasi (5000 so'm)</button>
+      </div>
+
+      <div class="panel">
+        <div class="small muted">Qo'shimcha</div>
+        <div class="muted" style="margin-top:6px">PVP va Guild xususiyatlari — to'liq server integratsiyasi talab qiladi (FastAPI + Aiogram bilan Telegram Payments o'rnatiladi).</div>
+      </div>
+
+    </aside>
+  </div>
+
+  <script>
+  // --- Konfiguratsiya ---
+  const config = {
+    type: Phaser.AUTO,
+    parent: 'phaser-game',
+    width: 1024,
+    height: 576,
+    backgroundColor: '#081022',
+    physics: {
+      default: 'arcade',
+      arcade: { gravity: { y: 1000 }, debug: false }
+    },
+    scene: {
+      preload: preload,
+      create: create,
+      update: update
+    }
+  };
+
+  const game = new Phaser.Game(config);
+
+  // --- O'yin holatlari ---
+  let player, cursors, enemy;
+  let hp = 100, maxHp = 100;
+  let energy = 100, maxEnergy = 100;
+  let xp = 0, xpForSpecial = 100;
+  let lastAttackTime = 0, comboCount = 0;
+  let comboTimer = null;
+  const comboWindow = 800; // ms
+  let blocking = false;
+  let specialReady = false;
+
+  function preload() {
+    // We'll create simple shapes in runtime — no external assets.
+  }
+
+  function create() {
+    const scene = this;
+
+    // Ground
+    const ground = scene.add.rectangle(512, 560, 1100, 30, 0x0f1724);
+    scene.physics.add.existing(ground, true);
+
+    // Player (yellow)
+    player = scene.add.rectangle(200, 480, 64, 96, 0xffd166);
+    scene.physics.add.existing(player);
+    player.body.setCollideWorldBounds(true);
+    player.body.setSize(40,90).setOffset(12,6);
+    player.body.setBounce(0);
+
+    // Enemy (red)
+    enemy = scene.add.rectangle(700, 480, 64, 96, 0xef4444);
+    scene.physics.add.existing(enemy);
+    enemy.body.setImmovable(true);
+    enemy.hp = 80;
+
+    scene.physics.add.collider(player, ground);
+    scene.physics.add.collider(enemy, ground);
+
+    // Simple HUD interaction via DOM elements
+    updateHud();
+
+    // Controls
+    cursors = scene.input.keyboard.createCursorKeys();
+    scene.input.keyboard.addKeys('Z,X,SHIFT');
+
+    // Buttons (DOM)
+    document.getElementById('btn-left').onclick = () => { moveLeft(); }
+    document.getElementById('btn-right').onclick = () => { moveRight(); }
+    document.getElementById('btn-attack').onclick = () => { doAttack(scene); }
+    document.getElementById('btn-special').onclick = () => { doSpecial(scene); }
+    document.getElementById('btn-block').onclick = () => { toggleBlock(); }
+
+    document.getElementById('apply-skin').onclick = applySkin;
+    document.getElementById('buy-energy').onclick = () => fakePurchase('energy');
+    document.getElementById('buy-life').onclick = () => fakePurchase('life');
+    document.getElementById('buy-weekly').onclick = () => fakePurchase('ticket');
+
+    // Enemy simple AI: periodic hit
+    scene.time.addEvent({ delay: 1800, loop: true, callback: () => {
+      enemyAttack(scene);
+    }});
+
+    // Small instructions
+    scene.add.text(18, 18, 'Arrow Left / Right — harakat\nZ — Hujum\nX — Maxsus (XP teng bo'lsa)\nShift — Block', { font: '16px Arial', fill: '#d1d5db' });
+  }
+
+  function update(time, delta) {
+    const scene = this;
+    const keys = scene.input.keyboard.keys;
+
+    // Movement
+    if (scene.input.keyboard.checkDown(scene.input.keyboard.addKey('LEFT'), 1) || cursors.left.isDown) {
+      moveLeft();
+    } else if (scene.input.keyboard.checkDown(scene.input.keyboard.addKey('RIGHT'), 1) || cursors.right.isDown) {
+      moveRight();
+    } else {
+      // stop horizontal motion
+      if (player.body) player.body.setVelocityX(0);
+    }
+
+    // Attack
+    if (Phaser.Input.Keyboard.JustDown(scene.input.keyboard.addKey('Z'))) {
+      doAttack(scene);
+    }
+
+    // Special
+    if (Phaser.Input.Keyboard.JustDown(scene.input.keyboard.addKey('X'))) {
+      doSpecial(scene);
+    }
+
+    // Block
+    blocking = scene.input.keyboard.addKey('SHIFT').isDown;
+
+    // energy passive regen
+    energy = Math.min(maxEnergy, energy + 0.01 * delta);
+    if (energy > maxEnergy) energy = maxEnergy;
+
+    // special ready check
+    specialReady = xp >= xpForSpecial;
+
+    updateHud();
+
+    // simple win/lose
+    if (hp <= 0) {
+      scene.add.text(420, 260, 'Siz yutqazdingiz', { font: '28px Arial', fill: '#ff6b6b' });
+      scene.scene.pause();
+    }
+    if (enemy.hp <= 0) {
+      scene.add.text(420, 260, 'Dushman yengildi! Siz g'alaba qildingiz', { font: '22px Arial', fill: '#60a5fa' });
+      scene.scene.pause();
+    }
+  }
+
+  // --- O'yin mexanikasi funksiyalari ---
+  function moveLeft() { if (player.body) player.body.setVelocityX(-220); }
+  function moveRight() { if (player.body) player.body.setVelocityX(220); }
+
+  function doAttack(scene) {
+    const now = performance.now();
+    const energyCost = 10;
+    if (energy < energyCost) { flashHud('energy-bar'); return; }
+    energy -= energyCost;
+
+    // attack range check
+    const dist = Math.abs(player.x - enemy.x);
+    let baseDamage = 12;
+
+    // combo logic
+    if (now - lastAttackTime <= comboWindow) {
+      comboCount++;
+    } else {
+      comboCount = 1;
+    }
+    lastAttackTime = now;
+
+    clearTimeout(comboTimer);
+    comboTimer = setTimeout(() => { comboCount = 0; }, comboWindow + 30);
+
+    if (comboCount >= 3) {
+      baseDamage += 10; // combo bonus
+      showFloatingText(scene, player.x, player.y - 80, 'COMBO! +' + 10, '#ffd166');
+      comboCount = 0; // require fresh start
+    }
+
+    // if in range
+    if (dist < 120) {
+      // If enemy is blocking (simulate) we can check enemy.blocking flag (not implemented on enemy), but we implement player block reflect
+      // Enemy takes damage
+      enemy.hp -= baseDamage;
+      showFloatingText(scene, enemy.x, enemy.y - 80, '-' + baseDamage, '#ff7b7b');
+
+      // give XP per hit
+      xp = Math.min(xpForSpecial, xp + 12);
+    } else {
+      // miss
+      showFloatingText(scene, player.x, player.y - 80, 'Miss', '#9aa7bd');
+    }
+
+    updateHud();
+  }
+
+  function doSpecial(scene) {
+    const energyCost = 40;
+    if (xp < xpForSpecial) { flashHud('xp-bar'); return; }
+    if (energy < energyCost) { flashHud('energy-bar'); return; }
+
+    energy -= energyCost;
+    xp = 0; // consume
+
+    // big AOE effect on enemy if close
+    const dist = Math.abs(player.x - enemy.x);
+    let damage = 40;
+    if (dist < 220) {
+      enemy.hp -= damage;
+      showFloatingText(scene, enemy.x, enemy.y - 80, '-'+damage, '#ffd166');
+    } else {
+      showFloatingText(scene, player.x, player.y - 80, 'Too far', '#9aa7bd');
+    }
+    updateHud();
+  }
+
+  function enemyAttack(scene) {
+    // enemy tries to hit player if in range
+    const dist = Math.abs(player.x - enemy.x);
+    if (dist < 160) {
+      const dmg = 15;
+      if (blocking) {
+        // reflect: player takes no damage, enemy gets pushed and damaged a bit
+        enemy.hp -= 12;
+        showFloatingText(scene, enemy.x, enemy.y - 80, 'Reflected! -12', '#60a5fa');
+        // little knockback
+        enemy.body.setVelocityX(Phaser.Math.Between(-100, 100));
+      } else {
+        hp -= dmg;
+        showFloatingText(scene, player.x, player.y - 80, '-'+dmg, '#ff7b7b');
+      }
+      // small stun / recoil for player
+    }
+    updateHud();
+  }
+
+  function applySkin() {
+    const val = document.getElementById('skin-select').value;
+    if (val === 'warrior') { player.fillColor = 0xffd166; maxHp = 100; }
+    if (val === 'samurai') { player.fillColor = 0xf97316; maxHp = 90; }
+    if (val === 'tank') { player.fillColor = 0xfef3c7; maxHp = 150; }
+    if (val === 'mage') { player.fillColor = 0x93c5fd; maxHp = 80; }
+    hp = Math.min(hp, maxHp);
+    updateHud();
+  }
+
+  function fakePurchase(item) {
+    // This is a demo — replace with server-side Telegram Payments + FastAPI + Webhook
+    if (item === 'energy') { energy = Math.min(maxEnergy, energy + 60); alert('Taqlid: Energiya tiklandi'); }
+    if (item === 'life') { hp = Math.min(maxHp, hp + 40); alert("Taqlid: Qo'shimcha jon qo'shildi"); }
+    if (item === 'ticket') { alert('Taqlid: Turnir chiptasi sotib olindi — server integratsiyasi talab etiladi'); }
+    updateHud();
+  }
+
+  function updateHud() {
+    document.getElementById('hp-text').innerText = Math.max(0,Math.round(hp)) + ' / ' + maxHp;
+    document.getElementById('hp-bar').style.width = Math.max(0,(hp/maxHp*100)) + '%';
+    document.getElementById('energy-text').innerText = Math.round(energy);
+    document.getElementById('energy-bar').style.width = Math.max(0,(energy/maxEnergy*100)) + '%';
+    document.getElementById('xp-text').innerText = Math.round(xp) + ' / ' + xpForSpecial;
+    document.getElementById('xp-bar').style.width = Math.max(0,(xp/xpForSpecial*100)) + '%';
+  }
+
+  function flashHud(id) {
+    const el = document.getElementById(id);
+    el.style.transition = 'none';
+    el.style.boxShadow = '0 0 10px #ff6b6b';
+    setTimeout(()=>{ el.style.boxShadow = ''; el.style.transition='box-shadow 300ms'; },250);
+  }
+
+  function showFloatingText(scene, x, y, text, color) {
+    const t = scene.add.text(x-10, y-10, text, { font: '18px Arial', fill: color }).setDepth(999);
+    scene.tweens.add({ targets: t, y: y-60, alpha: 0, duration: 900, ease: 'Cubic.easeOut', onComplete: ()=> t.destroy() });
+  }
+
+  function toggleBlock() { blocking = !blocking; document.getElementById('btn-block').innerText = blocking ? 'Block ✅' : 'Block (Shift)'; }
+
+  // Expose for keyboard demo (mobile buttons already wired)
+  window.doAttack = doAttack;
+  window.doSpecial = doSpecial;
+
+  </script>
+</body>
+</html>
